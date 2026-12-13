@@ -78,7 +78,10 @@ public interface ApiService {
     );
 
     @GET("api/stream")
-    Call<StreamResponse> getMovieStream(@Query("vid") String movieId);
+    Call<StreamResponse> getMovieStream(
+            @Query("vid") String movieId,
+            @Query("exclude") String excludeProvider   // null = no exclusion (Retrofit omits it)
+    );
 
     // One episode of a series: vid = the SERIES TMDB id, s = season, e = episode.
     @GET("api/stream")
@@ -86,7 +89,8 @@ public interface ApiService {
             @Query("vid") String seriesId,
             @Query("type") String type,
             @Query("s") int season,
-            @Query("e") int episode
+            @Query("e") int episode,
+            @Query("exclude") String excludeProvider   // null = no exclusion (Retrofit omits it)
     );
 
     @GET("api/stream/resolve")
