@@ -149,8 +149,17 @@ public class StreamResponse {
         @SerializedName("referer")
         private String referer;
 
+        // Which server-side provider produced this link ("primary" or "vidsrc"). Sent back as
+        // ?exclude= when playback fails so the server answers with the OTHER provider.
+        @SerializedName("provider")
+        private String provider;
+
         private transient List<Subtitle> resolvedSubtitles;
 
+
+        public String getProvider() {
+            return provider;
+        }
 
         public String getTmdbId() {
             return tmdbId != null ? tmdbId : "";
