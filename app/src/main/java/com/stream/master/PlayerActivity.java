@@ -190,6 +190,10 @@ public class PlayerActivity extends BaseActivity {
     private int sourceRecoveryCount = 0;
     private long pendingRecoveryPositionMs = -1L;
     private int serverFetchRetryCount = 0;
+    // Failover between the server's providers: which one produced the link now playing, and which
+    // one to skip on the next server request (set when that link failed to play).
+    private String lastServerProvider = null;
+    private String pendingExcludeProvider = null;
     private Runnable pendingRetryRunnable;
     private boolean userPaused = false;
     private boolean wasPlayingBeforeStop = false;
@@ -295,6 +299,8 @@ public class PlayerActivity extends BaseActivity {
         setupGradients();
 
         currentVidKey = getIntent().getStringExtra("VID");
+        lastServerProvider = null;
+        pendingExcludeProvider = null;
         String title = getIntent().getStringExtra("TITLE");
         tvMovieTitle.setText((title != null && !title.trim().isEmpty()) ? title : getString(R.string.live_stream));
 
@@ -979,14 +985,15 @@ public class PlayerActivity extends BaseActivity {
                 ? apiService.getEpisodeStream(
                         seriesTmdbId(), "tv",
                         getIntent().getIntExtra("SEASON", 0),
-                        getIntent().getIntExtra("EPISODE", 0))
-                : apiService.getMovieStream(vid);
+                        getIntent().getIntExtra("EPISODE", 0),
+                        pendingExcludeProvider)
+                : apiService.getMovieStream(vid, pendingExcludeProvider);
         activeNetworkCall.enqueue(new Callback<StreamResponse>() {
             @Override
             public void onResponse(Call<StreamResponse> call, Response<StreamResponse> response) {
                 if (isActivityDestroyed || isFinishing()) return;
                 if (!response.isSuccessful() || response.body() == null || response.body().getData() == null) {
-                    retryServerStreamFetch(vid, getString(R.string.server_connection_error));
+                    retryServerStreamFetch(vid, serverErrorMessage(response));
                     return;
                 }
                 StreamResponse envelope = response.body();
@@ -1006,6 +1013,16 @@ public class PlayerActivity extends BaseActivity {
                 retryServerStreamFetch(vid, getString(R.string.network_connection_failed));
             }
         });
+    }
+
+    /**
+     * The message used to end with "(HTTP " and stop, because the status code was never appended.
+     * 404 means the server tried every provider and found nothing, which is not a connection error.
+     */
+    private String serverErrorMessage(Response<?> response) {
+        if (response == null) return getString(R.string.network_connection_failed);
+        if (response.isSuccessful() || response.code() == 404) return getString(R.string.no_stream_url);
+        return getString(R.string.server_connection_error) + response.code() + ")";
     }
 
     private void retryServerStreamFetch(String vid, String finalMessage) {
@@ -1036,7 +1053,7 @@ public class PlayerActivity extends BaseActivity {
             public void onResponse(Call<StreamResponse> call, Response<StreamResponse> response) {
                 if (isActivityDestroyed || isFinishing()) return;
                 if (!response.isSuccessful() || response.body() == null || response.body().getData() == null) {
-                    retryServerStreamFetch(vid, getString(R.string.server_connection_error));
+                    retryServerStreamFetch(vid, serverErrorMessage(response));
                     return;
                 }
                 serverFetchRetryCount = 0;
@@ -1062,6 +1079,8 @@ public class PlayerActivity extends BaseActivity {
             return;
         }
         serverFetchRetryCount = 0;
+        lastServerProvider = data.getProvider();
+        pendingExcludeProvider = null;   // the exclusion did its job; later requests start fresh
         streamHeaders = data.getHeaders() != null ? data.getHeaders() : new HashMap<>();
         if (data.getDuration() > 0) serverMovieDurationMs = data.getDuration() * 60 * 1000L;
         availableStreams = data.getStreams() != null ? data.getStreams() : new ArrayList<>();
@@ -2189,6 +2208,9 @@ public class PlayerActivity extends BaseActivity {
                 retryCount = 0;
                 pendingRecoveryPositionMs = currentPos;
                 updateUIState(UIState.FETCHING, null);
+                // If the failing link came from one of the server's providers, ask the server
+                // for the OTHER one; otherwise it would hand back the same dead link.
+                pendingExcludeProvider = lastServerProvider;
                 // Refresh the server session first instead of starting the slow
                 // provider-resolution chain again after every playback error.
                 fetchStreamFromServer(currentVidKey);
@@ -3344,6 +3366,7 @@ public class PlayerActivity extends BaseActivity {
         userPaused = false;
         retryCount = 0;
         sourceRecoveryCount = 0;
+        pendingExcludeProvider = null;
         cancelPendingRetry();
         long position = player != null ? Math.max(0, player.getCurrentPosition()) : 0L;
         if (masterStreamUrl != null) {
