@@ -154,11 +154,20 @@ public class StreamResponse {
         @SerializedName("provider")
         private String provider;
 
+        // True when the link is an HLS playlist whose URL has no ".m3u8" in it (e.g. /proxy?data=...).
+        // ExoPlayer cannot infer that from the URL, so the server says so explicitly.
+        @SerializedName("is_hls")
+        private boolean isHls;
+
         private transient List<Subtitle> resolvedSubtitles;
 
 
         public String getProvider() {
             return provider;
+        }
+
+        public boolean isHls() {
+            return isHls;
         }
 
         public String getTmdbId() {
