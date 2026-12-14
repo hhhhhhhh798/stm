@@ -192,6 +192,8 @@ public class PlayerActivity extends BaseActivity {
     private int serverFetchRetryCount = 0;
     // Failover between the server's providers: which one produced the link now playing, and which
     // one to skip on the next server request (set when that link failed to play).
+    // Exact URL the server flagged as HLS although it has no ".m3u8" in it (see isHlsUrl()).
+    private String serverHlsUrl = null;
     private String lastServerProvider = null;
     private String pendingExcludeProvider = null;
     private Runnable pendingRetryRunnable;
@@ -1016,6 +1018,16 @@ public class PlayerActivity extends BaseActivity {
     }
 
     /**
+     * HLS is recognised from the URL (".m3u8"), or because the server explicitly flagged this exact
+     * URL as HLS. Some providers serve playlists from extension-less proxy URLs; without the flag
+     * ExoPlayer would open them as a plain file and fail with "UnrecognizedInputFormat".
+     */
+    private boolean isHlsUrl(String url) {
+        if (url == null) return false;
+        return url.toLowerCase(Locale.ROOT).contains(".m3u8") || url.equals(serverHlsUrl);
+    }
+
+    /**
      * The message used to end with "(HTTP " and stop, because the status code was never appended.
      * 404 means the server tried every provider and found nothing, which is not a connection error.
      */
@@ -1080,6 +1092,7 @@ public class PlayerActivity extends BaseActivity {
         }
         serverFetchRetryCount = 0;
         lastServerProvider = data.getProvider();
+        serverHlsUrl = data.isHls() ? masterStreamUrl : null;
         pendingExcludeProvider = null;   // the exclusion did its job; later requests start fresh
         streamHeaders = data.getHeaders() != null ? data.getHeaders() : new HashMap<>();
         if (data.getDuration() > 0) serverMovieDurationMs = data.getDuration() * 60 * 1000L;
@@ -1963,11 +1976,11 @@ public class PlayerActivity extends BaseActivity {
 
         MediaItem mediaItem = new MediaItem.Builder()
                 .setUri(Uri.parse(url))
-                .setMimeType(url.toLowerCase(Locale.ROOT).contains(".m3u8") ? MimeTypes.APPLICATION_M3U8 : null)
+                .setMimeType(isHlsUrl(url) ? MimeTypes.APPLICATION_M3U8 : null)
                 .setSubtitleConfigurations(subtitleConfigs)
                 .build();
 
-        MediaSource mediaSource = url.toLowerCase(Locale.ROOT).contains(".m3u8") 
+        MediaSource mediaSource = isHlsUrl(url)
                 ? new HlsMediaSource.Factory(dataSourceFactory).setAllowChunklessPreparation(true).createMediaSource(mediaItem)
                 : new DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(mediaItem);
 
@@ -2055,7 +2068,7 @@ public class PlayerActivity extends BaseActivity {
                     .setDefaultRequestProperties(headers)
                     .setAllowCrossProtocolRedirects(true);
 
-            boolean isHls = url.toLowerCase(Locale.ROOT).contains(".m3u8");
+            boolean isHls = isHlsUrl(url);
 
             MediaItem newItem = new MediaItem.Builder()
                     .setUri(Uri.parse(url))
